@@ -15,6 +15,7 @@
   input { background: #fff; color: #15132b; margin-bottom: 10px; }
   button { background: #ffcc4d; color: #241c00; font-weight: 700; cursor: pointer; }
   button.sec { background: #38345f; color: #f4f2ff; }
+  button.link { background: none; color: #aaa6cf; font-weight: 400; text-decoration: underline; margin-top: 10px; }
   button:disabled { opacity: .45; cursor: default; }
   .row { display: flex; gap: 8px; }
   .limit { display: flex; align-items: center; gap: 12px; }
@@ -98,6 +99,7 @@
       </div>
       <button id="again" hidden>Otra ronda</button>
     </div>
+    <button id="exit" class="link">Salir de la sala</button>
   </section>
   <p id="msg"></p>
 </main>
@@ -109,8 +111,9 @@
   const COLORS = ['#ff6b6b','#ffcc4d','#4dd4ac','#5aa9ff','#b98cff','#ff8fd0','#ff9f43','#9be15d'];
 
   const store = {
-    get: k => { try { return JSON.parse(sessionStorage.getItem(k)); } catch { return null; } },
-    set: (k, v) => { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch {} }
+    // localStorage sobrevive al cerrar el navegador (sessionStorage: sesiones anteriores)
+    get: k => { try { return JSON.parse(localStorage.getItem(k) ?? sessionStorage.getItem(k)); } catch { return null; } },
+    set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); sessionStorage.removeItem(k); } catch {} }
   };
   const myId = store.get('id') || Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
   store.set('id', myId);
@@ -147,7 +150,10 @@
     if (!code || document.hidden) return;
     try { await api('state'); say(''); }
     catch (e) {
-      if (e.status === 404) { store.set('room', null); return leave(e.message); }
+      if (e.status === 404 || e.status === 403) {
+        store.set('room', null);
+        return leave(e.status === 403 ? 'Entraste desde otro dispositivo o navegador.' : e.message);
+      }
       say('Reconectando…');
     }
     clearTimeout(timer);
@@ -265,7 +271,7 @@
     }
     say(action === 'create' ? 'Creando sala…' : 'Conectando…');
     $('create').disabled = $('join').disabled = true;
-    try { await api(action, { name }); say(''); poll(); }
+    try { await api(action, { name }); store.set('name', name); say(''); poll(); }
     catch (e) { say(e.status ? e.message : 'Sin conexión, intenta de nuevo'); }
     $('create').disabled = $('join').disabled = false;
   }
@@ -289,11 +295,19 @@
     try { await navigator.clipboard.writeText(url); $('share').textContent = '¡Copiado!'; }
     catch { $('share').textContent = url; }
   };
+  $('exit').onclick = () => {
+    clearTimeout(timer);
+    applied = ++ticket;                      // descarta respuestas pendientes
+    store.set('room', null);
+    $('joinCode').value = code;
+    leave('');
+  };
   document.addEventListener('visibilitychange', poll);
 
   /* ---------- Recuperar sesión si se recarga ---------- */
   const invited = (new URLSearchParams(location.search).get('sala') || '').toUpperCase();
   const saved = store.get('room');
+  $('name').value = store.get('name') || '';
   if (saved && (!invited || invited === saved)) { code = saved; poll(); }
   else $('joinCode').value = invited;
 })();

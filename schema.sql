@@ -16,3 +16,5 @@ CREATE TABLE IF NOT EXISTS players (
   seen  timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (code, id)
 );
+ALTER TABLE players ADD COLUMN IF NOT EXISTS name_key text;
+CREATE UNIQUE INDEX IF NOT EXISTS players_code_name ON players (code, name_key);
