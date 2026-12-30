@@ -14,6 +14,7 @@
   input, button { font: inherit; width: 100%; border-radius: 12px; border: 0; padding: 13px 14px; }
   input { background: #fff; color: #15132b; margin-bottom: 10px; }
   button { background: #ffcc4d; color: #241c00; font-weight: 700; cursor: pointer; }
+  #respin { margin-bottom: 8px; }
   button.sec { background: #38345f; color: #f4f2ff; }
   button.link { background: none; color: #aaa6cf; font-weight: 400; text-decoration: underline; margin-top: 10px; }
   button:disabled { opacity: .45; cursor: default; }
@@ -97,7 +98,8 @@
         <div class="wheelbox"><div class="pin"></div><canvas id="wheel" width="680" height="680"></canvas></div>
         <div class="winner" id="winner"></div>
       </div>
-      <button id="again" hidden>Otra ronda</button>
+      <button id="respin" hidden></button>
+      <button id="again" class="sec" hidden>Otra ronda (borrar juegos)</button>
     </div>
     <button id="exit" class="link">Salir de la sala</button>
   </section>
@@ -228,14 +230,17 @@
       return;
     }
 
-    $('again').hidden = !isHost;
+    $('again').hidden = $('respin').hidden = !isHost;
+    $('respin').textContent = r.mode === 'wheel' ? '🎡 Girar de nuevo' : '🔀 Sortear de nuevo';
     $('swapResult').hidden = r.mode !== 'swap';
     $('wheelResult').hidden = r.mode !== 'wheel';
     if (r.mode === 'swap') {
+      $('respin').disabled = false;
       $('pairs').replaceChildren();
       r.pairs.forEach(x => item('pairs', x.name, x.game + ' (de ' + x.by + ')', x.seq === view.me ? 'me' : ''));
     } else if (shownDraw !== r.n) {
       shownDraw = r.n;
+      $('respin').disabled = true;           // hasta que la ruleta pare
       spin(r);
     }
   }
@@ -258,7 +263,11 @@
     void c.offsetWidth;
     c.style.transition = '';
     c.style.transform = 'rotate(' + (360 * 6 - (r.win + .5) * 360 / n) + 'deg)';
-    setTimeout(() => { if (view.result && view.result.n === r.n) $('winner').textContent = '🎉 ' + r.items[r.win]; }, 5100);
+    setTimeout(() => {
+      if (!view?.result || view.result.n !== r.n) return;
+      $('winner').textContent = '🎉 ' + r.items[r.win];
+      $('respin').disabled = false;
+    }, 5100);
   }
 
   /* ---------- Eventos ---------- */
@@ -290,6 +299,7 @@
   $('less').onclick = () => act('limit', { max: view.max - 1 });
   $('more').onclick = () => act('limit', { max: view.max + 1 });
   $('again').onclick = () => act('again');
+  $('respin').onclick = () => act('respin');
   $('share').onclick = async () => {
     const url = location.origin + location.pathname + '?sala=' + code;
     try { await navigator.clipboard.writeText(url); $('share').textContent = '¡Copiado!'; }
