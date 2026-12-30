@@ -1,0 +1,7 @@
+{
+  "name": "sala-de-juegos",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@neondatabase/serverless": "^1.0.0" },
+  "engines": { "node": "22.x" }
+}

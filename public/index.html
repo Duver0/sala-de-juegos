@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sala de juegos</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: system-ui, sans-serif; background: #15132b; color: #f4f2ff; }
+  main { max-width: 460px; margin: 0 auto; padding: 20px 16px 48px; }
+  h1 { font-size: 1.6rem; margin: 8px 0 16px; }
+  h2 { font-size: 1.05rem; margin: 0 0 10px; }
+  .card { background: #221f42; border-radius: 16px; padding: 16px; margin-bottom: 14px; }
+  input, button { font: inherit; width: 100%; border-radius: 12px; border: 0; padding: 13px 14px; }
+  input { background: #fff; color: #15132b; margin-bottom: 10px; }
+  button { background: #ffcc4d; color: #241c00; font-weight: 700; cursor: pointer; }
+  button.sec { background: #38345f; color: #f4f2ff; }
+  button:disabled { opacity: .45; cursor: default; }
+  .row { display: flex; gap: 8px; }
+  .code { font-size: 2.6rem; font-weight: 800; letter-spacing: .3em; text-align: center; margin: 4px 0 10px; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid #38345f; overflow-wrap: anywhere; }
+  li:last-child { border: 0; }
+  li.me { color: #ffcc4d; font-weight: 700; }
+  li button { width: auto; padding: 6px 12px; }
+  .muted { color: #aaa6cf; font-size: .9rem; }
+  #msg { color: #ff9d9d; min-height: 1.2em; text-align: center; }
+  .wheelbox { position: relative; width: min(100%, 340px); margin: 0 auto 12px; }
+  canvas { width: 100%; display: block; transition: transform 5s cubic-bezier(.15,.7,.1,1); }
+  .pin { position: absolute; top: -6px; left: 50%; transform: translateX(-50%); z-index: 1; border: 13px solid transparent; border-top: 24px solid #fff; }
+  .winner { font-size: 1.6rem; font-weight: 800; text-align: center; color: #ffcc4d; overflow-wrap: anywhere; min-height: 1.4em; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <h1>🎲 Sala de juegos</h1>
+
+  <section id="home">
+    <div class="card">
+      <input id="name" placeholder="Tu nombre" maxlength="20" autocomplete="off">
+      <button id="create">Crear sala</button>
+    </div>
+    <div class="card">
+      <input id="joinCode" placeholder="Código de sala" maxlength="4" autocomplete="off" autocapitalize="characters">
+      <button id="join" class="sec">Unirme</button>
+    </div>
+  </section>
+
+  <section id="room" hidden>
+    <div class="card">
+      <div class="muted">Código de la sala</div>
+      <div class="code" id="code"></div>
+      <button id="share" class="sec">Copiar invitación</button>
+    </div>
+
+    <div class="card" id="modeCard">
+      <h2>Dinámica</h2>
+      <div class="row">
+        <button id="modeSwap">🔀 Intercambio</button>
+        <button id="modeWheel">🎡 Ruleta</button>
+      </div>
+      <p class="muted" id="modeHelp"></p>
+    </div>
+
+    <div id="lobby">
+      <div class="card">
+        <h2>Tu juego</h2>
+        <form id="gameForm">
+          <input id="game" placeholder="Escribe un juego" maxlength="40" autocomplete="off">
+          <button id="send">Enviar</button>
+        </form>
+        <ul id="mine"></ul>
+      </div>
+      <div class="card">
+        <h2 id="count"></h2>
+        <ul id="players"></ul>
+      </div>
+      <button id="draw" hidden></button>
+      <p class="muted" id="wait"></p>
+    </div>
+
+    <div id="result" hidden>
+      <div class="card" id="swapResult"><h2>Quién juega qué</h2><ul id="pairs"></ul></div>
+      <div class="card" id="wheelResult">
+        <div class="wheelbox"><div class="pin"></div><canvas id="wheel" width="680" height="680"></canvas></div>
+        <div class="winner" id="winner"></div>
+      </div>
+      <button id="again" hidden>Otra ronda</button>
+    </div>
+  </section>
+  <p id="msg"></p>
+</main>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const MAX_WHEEL = 5;                       // juegos por persona en la ruleta
+  const COLORS = ['#ff6b6b','#ffcc4d','#4dd4ac','#5aa9ff','#b98cff','#ff8fd0','#ff9f43','#9be15d'];
+
+  const store = {
+    get: k => { try { return JSON.parse(sessionStorage.getItem(k)); } catch { return null; } },
+    set: (k, v) => { try { sessionStorage.setItem(k, JSON.stringify(v)); } catch {} }
+  };
+  const myId = store.get('id') || Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+  store.set('id', myId);
+
+  let code = '', view = null, shownDraw = 0, timer, ticket = 0, applied = 0;
+
+  const say = t => { $('msg').textContent = t || ''; };
+  const clean = (t, n) => String(t || '').trim().slice(0, n);
+
+  async function api(action, extra) {
+    const mine = ++ticket;
+    const res = await fetch('/api/room', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, code, id: myId, ...extra })
+    });
+    const data = await res.json();
+    if (!res.ok) throw Object.assign(new Error(data.error), { status: res.status });
+    if (mine > applied) {                    // ignora respuestas que llegan tarde
+      applied = mine;
+      view = data; code = data.code;
+      store.set('room', code);
+      enterRoom(); render();
+    }
+  }
+
+  async function act(action, extra) {
+    try { await api(action, extra); say(''); }
+    catch (e) { say(e.status ? e.message : 'Sin conexión, intenta de nuevo'); }
+  }
+
+  // Consulta la sala cada 1,5 s; se detiene con la pantalla apagada
+  async function poll() {
+    clearTimeout(timer);
+    if (!code || document.hidden) return;
+    try { await api('state'); say(''); }
+    catch (e) {
+      if (e.status === 404) { store.set('room', null); return leave(e.message); }
+      say('Reconectando…');
+    }
+    clearTimeout(timer);
+    timer = setTimeout(poll, 1500);
+  }
+
+  function leave(message) {
+    code = ''; view = null;
+    $('home').hidden = false; $('room').hidden = true;
+    $('create').disabled = $('join').disabled = false;
+    say(message);
+  }
+
+  /* ---------- Interfaz ---------- */
+  function enterRoom() {
+    $('home').hidden = true;
+    $('room').hidden = false;
+    $('code').textContent = code;
+  }
+
+  function item(list, left, right, cls) {
+    const li = document.createElement('li');
+    const a = document.createElement('span'); a.textContent = left; li.append(a);
+    if (right instanceof Node) li.append(right);
+    else { const b = document.createElement('span'); b.textContent = right || ''; li.append(b); }
+    if (cls) li.className = cls;
+    $(list).append(li);
+  }
+
+  function render() {
+    const swap = view.mode === 'swap', r = view.result;
+    $('modeCard').hidden = !!r;
+    $('lobby').hidden = !!r;
+    $('result').hidden = !r;
+    $('modeSwap').className = swap ? '' : 'sec';
+    $('modeWheel').className = swap ? 'sec' : '';
+    const isHost = view.host;
+    $('modeSwap').disabled = $('modeWheel').disabled = !isHost;
+    $('modeHelp').textContent = swap
+      ? 'Cada uno escribe 1 juego y a cada quien le toca el de otra persona.'
+      : 'Cada uno escribe hasta ' + MAX_WHEEL + ' juegos. El que salga lo juegan todos.';
+
+    if (!r) {
+      shownDraw = 0;
+      const mine = view.mine;
+      $('mine').replaceChildren();
+      mine.forEach((g, i) => {
+        const x = document.createElement('button');
+        x.className = 'sec'; x.textContent = '✕'; x.setAttribute('aria-label', 'Quitar ' + g);
+        x.onclick = () => act('remove', { index: i });
+        item('mine', g, x);
+      });
+      $('send').textContent = swap && mine.length ? 'Cambiar' : 'Enviar';
+      $('send').disabled = !swap && mine.length >= MAX_WHEEL;
+      $('players').replaceChildren();
+      view.players.forEach(p => item('players', p.name + (p.online ? '' : ' (desconectado)'),
+        p.n ? '✅' + (swap ? '' : ' ' + p.n) : '✍️', p.seq === view.me ? 'me' : ''));
+      const ready = view.players.filter(p => p.n).length;
+      const total = view.players.reduce((s, p) => s + p.n, 0);
+      $('count').textContent = 'Listos: ' + ready + ' de ' + view.players.length;
+      $('draw').hidden = !isHost;
+      $('draw').textContent = swap ? 'Sortear juegos' : 'Girar la ruleta';
+      $('draw').disabled = swap ? ready < 2 : total < 2;
+      $('wait').textContent = isHost ? (swap ? 'Quien no haya escrito queda por fuera del sorteo.' : '')
+        : 'El anfitrión hace el sorteo cuando todos estén listos.';
+      return;
+    }
+
+    $('again').hidden = !isHost;
+    $('swapResult').hidden = r.mode !== 'swap';
+    $('wheelResult').hidden = r.mode !== 'wheel';
+    if (r.mode === 'swap') {
+      $('pairs').replaceChildren();
+      r.pairs.forEach(x => item('pairs', x.name, x.game + ' (de ' + x.by + ')', x.seq === view.me ? 'me' : ''));
+    } else if (shownDraw !== r.n) {
+      shownDraw = r.n;
+      spin(r);
+    }
+  }
+
+  function spin(r) {
+    const c = $('wheel'), g = c.getContext('2d'), R = c.width / 2, n = r.items.length, a = 2 * Math.PI / n;
+    g.clearRect(0, 0, c.width, c.height);
+    r.items.forEach((t, i) => {
+      const from = -Math.PI / 2 + i * a;
+      g.beginPath(); g.moveTo(R, R); g.arc(R, R, R - 4, from, from + a); g.closePath();
+      g.fillStyle = COLORS[(i === n - 1 && n % COLORS.length === 1) ? 3 : i % COLORS.length]; g.fill();
+      g.save(); g.translate(R, R); g.rotate(from + a / 2);
+      g.fillStyle = '#15132b'; g.textAlign = 'right'; g.textBaseline = 'middle';
+      g.font = 'bold ' + Math.max(14, Math.min(32, 420 / n)) + 'px system-ui';
+      g.fillText(t.length > 18 ? t.slice(0, 17) + '…' : t, R - 24, 0);
+      g.restore();
+    });
+    $('winner').textContent = '';
+    c.style.transition = 'none'; c.style.transform = 'rotate(0deg)';
+    void c.offsetWidth;
+    c.style.transition = '';
+    c.style.transform = 'rotate(' + (360 * 6 - (r.win + .5) * 360 / n) + 'deg)';
+    setTimeout(() => { if (view.result && view.result.n === r.n) $('winner').textContent = '🎉 ' + r.items[r.win]; }, 5100);
+  }
+
+  /* ---------- Eventos ---------- */
+  async function enter(action) {
+    const name = clean($('name').value, 20);
+    if (!name) { say('Escribe tu nombre'); return $('name').focus(); }
+    if (action === 'join') {
+      code = $('joinCode').value.trim().toUpperCase();
+      if (code.length !== 4) return say('El código tiene 4 caracteres');
+    }
+    say(action === 'create' ? 'Creando sala…' : 'Conectando…');
+    $('create').disabled = $('join').disabled = true;
+    try { await api(action, { name }); say(''); poll(); }
+    catch (e) { say(e.status ? e.message : 'Sin conexión, intenta de nuevo'); }
+    $('create').disabled = $('join').disabled = false;
+  }
+  $('create').onclick = () => enter('create');
+  $('join').onclick = () => enter('join');
+  $('gameForm').onsubmit = e => {
+    e.preventDefault();
+    const game = $('game').value.trim();
+    if (!game) return;
+    $('game').value = '';
+    act('add', { game });
+  };
+  $('modeSwap').onclick = () => act('mode', { mode: 'swap' });
+  $('modeWheel').onclick = () => act('mode', { mode: 'wheel' });
+  $('draw').onclick = () => act('draw');
+  $('again').onclick = () => act('again');
+  $('share').onclick = async () => {
+    const url = location.origin + location.pathname + '?sala=' + code;
+    try { await navigator.clipboard.writeText(url); $('share').textContent = '¡Copiado!'; }
+    catch { $('share').textContent = url; }
+  };
+  document.addEventListener('visibilitychange', poll);
+
+  /* ---------- Recuperar sesión si se recarga ---------- */
+  const invited = (new URLSearchParams(location.search).get('sala') || '').toUpperCase();
+  const saved = store.get('room');
+  if (saved && (!invited || invited === saved)) { code = saved; poll(); }
+  else $('joinCode').value = invited;
+})();
+</script>
+</body>
+</html>
