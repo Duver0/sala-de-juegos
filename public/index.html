@@ -17,6 +17,10 @@
   button.sec { background: #38345f; color: #f4f2ff; }
   button:disabled { opacity: .45; cursor: default; }
   .row { display: flex; gap: 8px; }
+  .limit { display: flex; align-items: center; gap: 12px; }
+  .limit span { flex: 1; }
+  .limit button { width: 48px; padding: 8px 0; }
+  .limit strong { min-width: 1.6em; text-align: center; font-size: 1.3rem; }
   .code { font-size: 2.6rem; font-weight: 800; letter-spacing: .3em; text-align: center; margin: 4px 0 10px; }
   ul { list-style: none; padding: 0; margin: 0; }
   li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid #38345f; overflow-wrap: anywhere; }
@@ -61,6 +65,12 @@
         <button id="modeWheel">🎡 Ruleta</button>
       </div>
       <p class="muted" id="modeHelp"></p>
+      <div class="limit" id="limit">
+        <span>Juegos por persona</span>
+        <button id="less" class="sec" aria-label="Menos juegos">−</button>
+        <strong id="max"></strong>
+        <button id="more" class="sec" aria-label="Más juegos">+</button>
+      </div>
     </div>
 
     <div id="lobby">
@@ -95,7 +105,7 @@
 <script>
 (() => {
   const $ = id => document.getElementById(id);
-  const MAX_WHEEL = 5;                       // juegos por persona en la ruleta
+  const MAX_LIMIT = 10;
   const COLORS = ['#ff6b6b','#ffcc4d','#4dd4ac','#5aa9ff','#b98cff','#ff8fd0','#ff9f43','#9be15d'];
 
   const store = {
@@ -178,7 +188,13 @@
     $('modeSwap').disabled = $('modeWheel').disabled = !isHost;
     $('modeHelp').textContent = swap
       ? 'Cada uno escribe 1 juego y a cada quien le toca el de otra persona.'
-      : 'Cada uno escribe hasta ' + MAX_WHEEL + ' juegos. El que salga lo juegan todos.';
+      : 'Cada uno escribe ' + (view.max === 1 ? '1 juego' : 'hasta ' + view.max + ' juegos') + '. El que salga lo juegan todos.';
+    $('limit').hidden = swap;
+    $('max').textContent = view.max;
+    $('less').hidden = $('more').hidden = !isHost;
+    $('less').disabled = view.max <= 1;
+    $('more').disabled = view.max >= MAX_LIMIT;
+    const single = swap || view.max === 1;
 
     if (!r) {
       shownDraw = 0;
@@ -190,8 +206,8 @@
         x.onclick = () => act('remove', { index: i });
         item('mine', g, x);
       });
-      $('send').textContent = swap && mine.length ? 'Cambiar' : 'Enviar';
-      $('send').disabled = !swap && mine.length >= MAX_WHEEL;
+      $('send').textContent = single && mine.length ? 'Cambiar' : 'Enviar';
+      $('send').disabled = !single && mine.length >= view.max;
       $('players').replaceChildren();
       view.players.forEach(p => item('players', p.name + (p.online ? '' : ' (desconectado)'),
         p.n ? '✅' + (swap ? '' : ' ' + p.n) : '✍️', p.seq === view.me ? 'me' : ''));
@@ -265,6 +281,8 @@
   $('modeSwap').onclick = () => act('mode', { mode: 'swap' });
   $('modeWheel').onclick = () => act('mode', { mode: 'wheel' });
   $('draw').onclick = () => act('draw');
+  $('less').onclick = () => act('limit', { max: view.max - 1 });
+  $('more').onclick = () => act('limit', { max: view.max + 1 });
   $('again').onclick = () => act('again');
   $('share').onclick = async () => {
     const url = location.origin + location.pathname + '?sala=' + code;

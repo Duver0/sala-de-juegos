@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS rooms (
   draws      int  NOT NULL DEFAULT 0,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+ALTER TABLE rooms ADD COLUMN IF NOT EXISTS max_games int NOT NULL DEFAULT 5 CHECK (max_games BETWEEN 1 AND 10);
 CREATE TABLE IF NOT EXISTS players (
   code  text NOT NULL REFERENCES rooms(code) ON DELETE CASCADE,
   id    text NOT NULL,

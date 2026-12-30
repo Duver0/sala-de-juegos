@@ -3,7 +3,7 @@
 Dinámica para elegir a qué jugar entre amigos. Todos escriben a la vez desde su celular.
 
 - **Intercambio:** cada uno escribe un juego y recibe al azar el de otra persona, nunca el suyo.
-- **Ruleta:** cada uno escribe hasta 5 juegos y el que salga lo juegan todos.
+- **Ruleta:** el anfitrión elige cuántos juegos escribe cada uno (1 a 10) y el que salga lo juegan todos.
 
 ## Stack
 HTML + JavaScript (`public/`), una función serverless en Vercel (`api/room.js`) y Postgres en Neon.
